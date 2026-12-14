@@ -1,0 +1,133 @@
+name: Build & Release (Windows + Linux)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.rid }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            package: ObbPakManager-win-x64.zip
+          - os: ubuntu-latest
+            rid: linux-x64
+            package: ObbPakManager-linux-x64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Test Core (chỉ chạy một lần trên Ubuntu)
+        if: matrix.rid == 'linux-x64'
+        run: dotnet test tests/ObbPakManager.Core.Tests -c Release
+
+      - name: Publish self-contained single-file
+        run: >
+          dotnet publish src/ObbPakManager.App -c Release -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:PublishTrimmed=false
+          -o publish/${{ matrix.rid }}
+
+      - name: Đóng gói Windows (.zip)
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          Copy-Item README.md publish/${{ matrix.rid }}/
+          Compress-Archive -Path publish/${{ matrix.rid }}/* -DestinationPath ${{ matrix.package }} -Force
+
+      - name: Đóng gói Linux (.tar.gz)
+        if: matrix.rid == 'linux-x64'
+        shell: bash
+        run: |
+          cp README.md publish/${{ matrix.rid }}/
+          chmod +x publish/${{ matrix.rid }}/ObbPakManager
+          tar -czf ${{ matrix.package }} -C publish/${{ matrix.rid }} .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}
+          if-no-files-found: error
+
+  release:
+    name: Tự động phát hành Release
+    needs: build
+    # Chỉ release khi push main hoặc chạy tay; PR chỉ build + test.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Tạo GitHub Release (Windows + Linux + SHA-256)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          ls -la
+          sha256sum ObbPakManager-win-x64.zip ObbPakManager-linux-x64.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          TAG="v1.0.${{ github.run_number }}"
+          if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            TAG="${TAG}.${{ github.run_attempt }}"
+          fi
+          DATE="$(date -u +%Y-%m-%d)"
+          cat > notes.md <<EOF
+          ## OBB/Pak File Manager $TAG ($DATE)
+
+          Công cụ desktop quản lý file ZIP/APK/OBB và Unreal Pak, chạy hoàn toàn trên máy, không tải file lên đâu cả.
+
+          ### Tải về
+          - **Windows x64:** `ObbPakManager-win-x64.zip` — giải nén rồi chạy `ObbPakManager.exe` (self-contained, không cần cài .NET).
+          - **Linux x64:** `ObbPakManager-linux-x64.tar.gz` — giải nén, `chmod +x ObbPakManager` rồi chạy `./ObbPakManager` (self-contained).
+          - `SHA256SUMS.txt`: mã băm SHA-256 để kiểm tra file tải về.
+
+          ### Tính năng
+          - Mở ZIP/APK/OBB (kể cả `main.obb.png` 1,6 GB) và Unreal Pak theo stream, không nạp cả file vào RAM.
+          - Duyệt thư mục, tìm kiếm, lọc, sắp xếp, xem trước ảnh/text/hex; video trích xuất tạm rồi mở bằng trình phát mặc định.
+          - Trích xuất, thay thế/thêm/xoá/đổi tên entry, dựng lại archive ghi trực tiếp ra đĩa, kiểm CRC32.
+          - Mở Pak lồng trong OBB để duyệt entry mà không cần trích xuất toàn bộ.
+
+          ### Giới hạn
+          - Entry Pak nén Oodle chỉ xem được metadata, không giải nén được.
+          - Đóng gói lại OBB rồi ký lại APK vẫn có thể văng do kiểm tra chữ ký/PackageSeal của game; công cụ không vượt qua lớp kiểm tra này.
+          - ZIP mã hoá hoặc phương pháp nén lạ không trích xuất được.
+          EOF
+          gh release create "$TAG" \
+            ObbPakManager-win-x64.zip \
+            ObbPakManager-linux-x64.tar.gz \
+            SHA256SUMS.txt \
+            --repo "$GH_REPO" \
+            --title "OBB/Pak File Manager $TAG ($DATE)" \
+            --notes-file notes.md
+          echo "Đã phát hành release $TAG"

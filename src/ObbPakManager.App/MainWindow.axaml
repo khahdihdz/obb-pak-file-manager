@@ -1,0 +1,99 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ObbPakManager.App.MainWindow"
+        Title="OBB/Pak File Manager — Quản lý file ZIP/OBB/Pak"
+        Width="1280" Height="760" MinWidth="900" MinHeight="560"
+        DragDrop.AllowDrop="True">
+  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Margin="10">
+    <!-- Thanh công cụ -->
+    <WrapPanel Grid.Row="0">
+      <Button x:Name="OpenButton" Content="Mở file…" />
+      <Button x:Name="BackButton" Content="← Quay lại ZIP cha" IsEnabled="False" />
+      <Button x:Name="ExtractButton" Content="Trích xuất mục đã chọn…" IsEnabled="False" />
+      <Button x:Name="ExtractAllButton" Content="Trích xuất tất cả…" IsEnabled="False" />
+      <Button x:Name="OpenPakButton" Content="Mở Pak lồng nhau" IsEnabled="False" />
+      <Button x:Name="ReplaceButton" Content="Thay thế entry…" IsEnabled="False" />
+      <Button x:Name="AddButton" Content="Thêm file…" IsEnabled="False" />
+      <Button x:Name="RenameButton" Content="Đổi tên…" IsEnabled="False" />
+      <Button x:Name="DeleteButton" Content="Xoá mục đã chọn" IsEnabled="False" />
+      <Button x:Name="ResetButton" Content="Hoàn tác thay đổi" IsEnabled="False" />
+      <Button x:Name="SaveAsButton" Content="Lưu thành file mới…" IsEnabled="False" />
+      <Button x:Name="VerifyButton" Content="Kiểm CRC32" IsEnabled="False" />
+    </WrapPanel>
+
+    <!-- Tìm kiếm / lọc / sắp xếp + thống kê -->
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,180,Auto,180" Margin="0,2,0,8">
+      <Button x:Name="UpButton" Grid.Column="0" Content="↑ Lên thư mục cha" Margin="0,0,8,0" />
+      <TextBox x:Name="SearchBox" Grid.Column="1" Watermark="Tìm kiếm mọi entry (để trống để duyệt thư mục)…" Margin="0,0,8,0" />
+      <TextBlock Grid.Column="2" Text="Đuôi file:" VerticalAlignment="Center" Margin="0,0,6,0" />
+      <ComboBox x:Name="ExtensionFilter" Grid.Column="3" Margin="0,0,8,0" />
+      <TextBlock Grid.Column="4" Text="Sắp xếp:" VerticalAlignment="Center" Margin="0,0,6,0" />
+      <ComboBox x:Name="SortBox" Grid.Column="5" />
+    </Grid>
+
+    <!-- Danh sách + xem trước -->
+    <Grid Grid.Row="2" ColumnDefinitions="2*,10,1*">
+      <Grid Grid.Column="0" RowDefinitions="Auto,*">
+        <TextBlock x:Name="StatsText" Grid.Row="0" Classes="hint" Margin="0,0,0,6"
+                   Text="Chưa mở file. Kéo thả file .zip/.apk/.obb/.pak (kể cả main.obb.png) vào cửa sổ, hoặc bấm Mở file." />
+        <DataGrid x:Name="EntryGrid" Grid.Row="1"
+                  IsReadOnly="True" SelectionMode="Extended"
+                  GridLinesVisibility="Horizontal" HeadersVisibility="Column"
+                  CanUserResizeColumns="True" CanUserSortColumns="False"
+                  RowHeight="26">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Tên" Binding="{Binding DisplayName}" Width="2*" />
+            <DataGridTextColumn Header="Kích thước" Binding="{Binding SizeText}" Width="110" />
+            <DataGridTextColumn Header="Nén" Binding="{Binding CompressedText}" Width="110" />
+            <DataGridTextColumn Header="Phương pháp" Binding="{Binding MethodText}" Width="110" />
+            <DataGridTextColumn Header="CRC32" Binding="{Binding CrcText}" Width="130" />
+            <DataGridTextColumn Header="Offset" Binding="{Binding OffsetText}" Width="120" />
+            <DataGridTextColumn Header="Trạng thái" Binding="{Binding StatusText}" Width="110" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </Grid>
+
+      <Border Grid.Column="2" BorderBrush="#3A4353" BorderThickness="1" CornerRadius="6" Padding="10">
+        <ScrollViewer>
+          <StackPanel Spacing="8">
+            <TextBlock Text="Xem trước" FontSize="16" FontWeight="Bold" />
+            <TextBlock x:Name="PreviewTitle" TextWrapping="Wrap" FontWeight="SemiBold"
+                       Text="Chọn một file để xem thông tin." />
+            <TextBlock x:Name="PreviewInfo" Classes="hint" />
+            <Image x:Name="PreviewImage" MaxHeight="320" Stretch="Uniform" IsVisible="False" />
+            <Button x:Name="PlayVideoButton" IsVisible="False"
+                    Content="Trích xuất tạm &amp; mở bằng trình phát mặc định" />
+            <TextBlock x:Name="PreviewNote" Classes="hint" />
+            <TextBox x:Name="PreviewText" IsReadOnly="True" AcceptsReturn="True"
+                     FontFamily="Consolas,Menlo,monospace" FontSize="12"
+                     MinHeight="180" TextWrapping="NoWrap"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <!-- Thay đổi + giới hạn -->
+    <Grid Grid.Row="3" ColumnDefinitions="1*,10,1*" Margin="0,8,0,0">
+      <StackPanel Grid.Column="0" Spacing="4">
+        <TextBlock Text="Thay đổi chưa lưu" FontWeight="SemiBold" />
+        <ListBox x:Name="ChangesList" Height="64" />
+      </StackPanel>
+      <StackPanel Grid.Column="2" Spacing="4">
+        <TextBlock Text="Giới hạn cần biết" FontWeight="SemiBold" />
+        <TextBlock Classes="hint"
+                   Text="• Đóng gói lại OBB rồi ký lại APK vẫn có thể văng khi bấm icon do kiểm tra chữ ký/PackageSeal của game — công cụ không vượt qua lớp kiểm tra này.&#x0a;• Entry Pak nén Oodle chỉ xem được metadata, không giải nén/trích xuất được.&#x0a;• ZIP mã hoá hoặc phương pháp nén lạ (BZIP2/LZMA/Zstd…) không trích xuất được; entry gốc vẫn chép nguyên byte khi dựng lại.&#x0a;• Dựng lại ghi trực tiếp ra đĩa theo stream, không giới hạn kích thước file." />
+      </StackPanel>
+    </Grid>
+
+    <!-- Trạng thái + tiến trình -->
+    <Grid Grid.Row="4" ColumnDefinitions="*,220,Auto" Margin="0,8,0,0">
+      <TextBlock x:Name="StatusText" Grid.Column="0" VerticalAlignment="Center" TextWrapping="Wrap"
+                 Text="Sẵn sàng." />
+      <ProgressBar x:Name="Progress" Grid.Column="1" Minimum="0" Maximum="100" Value="0"
+                   VerticalAlignment="Center" Margin="8,0" />
+      <Button x:Name="CancelButton" Grid.Column="2" Content="Huỷ" IsEnabled="False" />
+    </Grid>
+  </Grid>
+</Window>
